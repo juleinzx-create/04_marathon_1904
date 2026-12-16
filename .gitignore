@@ -1,0 +1,9 @@
+.env
+.env.*
+*.key
+secrets/
+.elevenlabs*
+__pycache__/
+*.pyc
+node_modules/
+out/

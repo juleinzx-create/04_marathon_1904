@@ -1,0 +1,4 @@
+# Optional multilingual word-level speech alignment backend (NOT required for default install).
+# Install only if you want local faster-whisper alignment for Tagalog, Spanish, English, etc.:
+#   pip install -r src/engine/tools/requirements-align.txt
+faster-whisper>=1.0.0

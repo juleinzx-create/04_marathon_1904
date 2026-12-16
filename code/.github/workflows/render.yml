@@ -1,0 +1,124 @@
+name: Render Short / Long (1080x1920 Parallel Cloud)
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      video:
+        description: 'Story folder under src/videos/ (leave blank to auto-pick latest)'
+        required: false
+        default: ''
+      look:
+        description: 'Light tier: full or lite'
+        required: false
+        default: 'full'
+      composition:
+        description: 'Export format: Video (9:16), VideoWide (16:9), VideoSquare (1:1)'
+        required: false
+        default: 'Video'
+
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    outputs:
+      video_id: ${{ steps.info.outputs.video_id }}
+      look_tier: ${{ steps.info.outputs.look_tier }}
+      mid: ${{ steps.info.outputs.mid }}
+      next_start: ${{ steps.info.outputs.next_start }}
+      last_frame: ${{ steps.info.outputs.last_frame }}
+      comp: ${{ steps.info.outputs.comp }}
+      dim: ${{ steps.info.outputs.dim }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - id: info
+        run: |
+          if [ ! -f "code/package.json" ] && ls *.zip >/dev/null 2>&1; then
+            unzip -o "*.zip"
+          fi
+          if [ -f "code/package.json" ]; then
+            cd code
+          fi
+          VIDEO_ID="${{ github.event.inputs.video }}"
+          if [ -z "$VIDEO_ID" ]; then
+            VIDEO_ID=$(ls -1 src/videos | grep -vE '^(01_example|01_template|_template)$' | sort | tail -n 1)
+          fi
+          LOOK_TIER="${{ github.event.inputs.look }}"
+          if [ -z "$LOOK_TIER" ]; then
+            LOOK_TIER="full"
+          fi
+          npm ci
+          TOTAL=$(VIDEO_ID="$VIDEO_ID" node -e "const fs=require('fs'); const t=fs.readFileSync('src/videos/'+process.env.VIDEO_ID+'/timeline.ts','utf8'); console.log(t.match(/OLD_TOTAL\s*=\s*(\d+)/)[1])")
+          MID=$((TOTAL / 2))
+          NEXT=$((MID + 1))
+          LAST=$((TOTAL - 1))
+          echo "video_id=$VIDEO_ID" >> "$GITHUB_OUTPUT"
+          echo "look_tier=$LOOK_TIER" >> "$GITHUB_OUTPUT"
+          echo "mid=$MID" >> "$GITHUB_OUTPUT"
+          echo "next_start=$NEXT" >> "$GITHUB_OUTPUT"
+          COMP="${{ github.event.inputs.composition }}"
+          if [ -z "$COMP" ]; then COMP="Video"; fi
+          echo "last_frame=$LAST" >> "$GITHUB_OUTPUT"
+          DIM="1080x1920"
+          if [ "$COMP" = "VideoWide" ]; then DIM="1920x1080"; elif [ "$COMP" = "VideoSquare" ]; then DIM="1080x1080"; fi
+          echo "comp=$COMP" >> "$GITHUB_OUTPUT"
+          echo "dim=$DIM" >> "$GITHUB_OUTPUT"
+
+  render_part:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      matrix:
+        part: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Render Part ${{ matrix.part }}
+        run: |
+          if [ ! -f "code/package.json" ] && ls *.zip >/dev/null 2>&1; then
+            unzip -o "*.zip"
+          fi
+          if [ -f "code/package.json" ]; then
+            cd code
+          fi
+          npm ci
+          npx remotion browser ensure
+          if [ "${{ matrix.part }}" = "1" ]; then
+            RANGE="0-${{ needs.prep.outputs.mid }}"
+          else
+            RANGE="${{ needs.prep.outputs.next_start }}-${{ needs.prep.outputs.last_frame }}"
+          fi
+          COMP="${{ needs.prep.outputs.comp }}"; VIDEO="${{ needs.prep.outputs.video_id }}" REMOTION_LOOK="${{ needs.prep.outputs.look_tier }}" REMOTION_COMP="$COMP" npx remotion render src/index.ts "$COMP" "out/part_${{ matrix.part }}.mp4" --frames="$RANGE" --codec h264 --crf 18 --concurrency=2 --timeout=120000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: render-part-${{ matrix.part }}
+          path: |
+            code/out/part_${{ matrix.part }}.mp4
+            out/part_${{ matrix.part }}.mp4
+
+  merge:
+    needs: [prep, render_part]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: render-part-1
+          path: parts
+      - uses: actions/download-artifact@v4
+        with:
+          name: render-part-2
+          path: parts
+      - name: Stitch parts into final 1080x1920 MP4
+        run: |
+          P1=$(find parts -name "part_1.mp4" | head -n 1)
+          P2=$(find parts -name "part_2.mp4" | head -n 1)
+          printf "file '%s'\nfile '%s'\n" "$(realpath "$P1")" "$(realpath "$P2")" > list.txt
+          ffmpeg -f concat -safe 0 -i list.txt -c copy "${{ needs.prep.outputs.video_id }}_FINAL_${{ needs.prep.outputs.dim }}.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rendered-${{ needs.prep.outputs.video_id }}-${{ needs.prep.outputs.dim }}
+          path: "*_FINAL_*.mp4"

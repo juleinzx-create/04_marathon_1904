@@ -1,0 +1,31 @@
+name: CI (TypeScript, Gates & Universal Tests)
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: code/package-lock.json
+      - name: Install dependencies
+        working-directory: code
+        run: npm ci
+      - name: TypeScript checks (01_example & _template)
+        working-directory: code
+        run: |
+          npx tsc -p src/videos/01_example/tsconfig.json --noEmit
+          npx tsc -p src/videos/_template/tsconfig.json --noEmit
+      - name: Validation gates (01_example & _template)
+        working-directory: code
+        run: |
+          npm run gates
+          npx tsx --tsconfig src/videos/_template/tsconfig.json src/engine/check/gates.ts
+      - name: Automated Universal test suite (no full video render)
+        working-directory: code
+        run: python3 -B src/engine/tools/test_universal.py --no-still

@@ -1,0 +1,6 @@
+[launch] April 11, 1970. Three astronauts launched into space with one mission: reach the Moon.
+[explosion] But two days into the journey, disaster struck. An oxygen tank exploded, damaging the spacecraft. Houston, we've had a problem.
+[crisis] They lost their normal supply of electricity, water, and oxygen. Landing on the Moon was no longer possible.
+[lifeboat] The Lunar Module became their lifeboat. With help from engineers on Earth, the crew worked to conserve power and make the journey home.
+[reentry] On April 17, 1970, the three astronauts safely returned to Earth.
+[recovery] They never reached the Moon. But they completed something extraordinary: bringing everyone home. APOLLO 13 — A TRIUMPH OF TEAMWORK.
